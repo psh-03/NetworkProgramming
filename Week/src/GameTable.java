@@ -5,9 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-//서버에서만 실행하는 게임 규칙. 담당: 표신현
-//12주차: 일반 베팅과 리버까지 구현.
-
+/** 서버에서만 실행하는 게임 규칙. 담당: 표신현
+ * ServerMain은 synchronized(table) 안에서 이 객체를 사용한다.
+ * 4주차: 족보 비교, 쇼다운 정산, 무승부 분배까지 구현. 올인·사이드팟은 5주차 범위다.
+ */
 public final class GameTable {
     public static final int MAX_PLAYERS = 6;
     public static final int SMALL_BLIND = 10;
@@ -34,6 +35,8 @@ public final class GameTable {
     private final List<String> notices = new ArrayList<>();
     private int nextId = 1;
     private long revision;
+    private long handNumber;
+    private HandResult result = HandResult.empty();
     private Phase phase = Phase.WAITING;
     private int dealerId, smallBlindId, bigBlindId, turnId;
     private int pot, currentBet, minRaise = BIG_BLIND;
@@ -64,6 +67,7 @@ public final class GameTable {
         if (getHostId() == 0) {
             players.clear(); board.clear(); pending.clear();
             phase = Phase.WAITING;
+            result = HandResult.empty();
             pot = currentBet = turnId = dealerId = smallBlindId = bigBlindId = 0;
         } else if (isRunning() && p.inHand && !p.folded) {
             // 현재 차례가 아닌 사람이 나가도 폴드한다. 다른 사람의 차례는 유지한다.
@@ -87,14 +91,11 @@ public final class GameTable {
     public void startGame(int requesterId) {
         if (requesterId != getHostId()) { throw new IllegalStateException("방장만 시작할 수 있습니다."); }
         if (isRunning()) { throw new IllegalStateException("진행 중에는 다시 시작할 수 없습니다."); }
-        long eligible = players.values().stream().filter(p -> p.connected
-                && p.chips + (phase == Phase.SHOWDOWN ? p.contribution : 0) > BIG_BLIND).count();
+        long eligible = players.values().stream().filter(p -> p.connected && p.chips > BIG_BLIND).count();
         if (eligible < 2) { throw new IllegalStateException("칩이 21개 이상인 참가자가 두 명 필요합니다."); }
-        if (phase == Phase.SHOWDOWN) {
-            // 족보 미구현 상태에서 승자를 임의로 정하지 않는다.
-            refundContributions();
-            notices.add("다음 연습판을 위해 미정산 베팅액을 각 참가자에게 돌려주었습니다.");
-        }
+        // 이전 판은 이미 정산되었다. 시작할 때 다시 지급하거나 반환하지 않는다.
+        result = HandResult.empty();
+        handNumber++;
         players.values().removeIf(p -> !p.connected);
         board.clear(); pending.clear();
         pot = currentBet = 0; minRaise = BIG_BLIND;
@@ -169,7 +170,7 @@ public final class GameTable {
     private void requirePayment(Player p, int amount) {
         if (amount <= 0) { throw new IllegalStateException("베팅 금액을 확인하세요."); }
         if (amount >= p.chips) {
-            throw new IllegalStateException("3주차는 올인을 지원하지 않습니다. 보유 칩보다 적은 금액만 낼 수 있습니다.");
+            throw new IllegalStateException("올인은 5주차 구현 예정입니다. 보유 칩보다 적은 금액만 낼 수 있습니다.");
         }
     }
 
@@ -183,9 +184,10 @@ public final class GameTable {
             Player winner = active.get(0);
             int won = pot;
             winner.chips += pot;
-            pot = 0; turnId = 0; pending.clear();
-            for (Player p : players.values()) { p.contribution = 0; }
-            phase = Phase.FINISHED;
+            // 폴드 승리는 개인 카드를 공개하지 않는다.
+            result = new HandResult(handNumber, "FOLD", won, List.of(
+                    new HandResult.Entry(winner.id, winner.nickname, -1, won, List.of(), List.of())));
+            finishHand(Phase.FINISHED);
             notices.add(winner.nickname + "님이 혼자 남아 판돈 " + won + "개를 받았습니다.");
             return;
         }
@@ -199,8 +201,7 @@ public final class GameTable {
 
     private void nextStreet() {
         if (phase == Phase.RIVER) {
-            phase = Phase.SHOWDOWN; turnId = 0;
-            notices.add("리버 베팅 종료. 족보 판정은 4주차 구현 예정입니다. 다음 연습판 시작 시 베팅액을 돌려줍니다.");
+            settleShowdown();
             return;
         }
         phase = switch (phase) {
@@ -221,21 +222,55 @@ public final class GameTable {
         notices.add(GameState.phaseText(phase.name()) + " 시작. 공용 카드 " + board.size() + "장 공개.");
     }
 
-    private void refundContributions() {
-        for (Player p : players.values()) { p.chips += p.contribution; p.contribution = 0; }
-        pot = 0;
+    /** 리버 베팅이 끝난 한 번만 호출된다. 폴드하지 않은 참가자끼리 비교한다. */
+    private void settleShowdown() {
+        List<Player> active = remaining();
+        Map<Integer, HandEvaluator.Value> values = new LinkedHashMap<>();
+        List<Player> winners = new ArrayList<>();
+        HandEvaluator.Value best = null;
+        for (Player player : active) {
+            List<Card> seven = new ArrayList<>(board);
+            seven.addAll(player.hand);
+            HandEvaluator.Value value = HandEvaluator.evaluate(seven);
+            values.put(player.id, value);
+            int comparison = best == null ? 1 : value.compareTo(best);
+            if (comparison > 0) { best = value; winners.clear(); }
+            if (comparison >= 0) { winners.add(player); }
+        }
+        int total = pot;
+        int share = total / winners.size(), remainder = total % winners.size();
+        Map<Integer, Integer> awards = new LinkedHashMap<>();
+        int seat = dealerId;
+        // 홀수 칩은 딜러 다음 자리부터 승자에게 한 개씩 준다. 합계가 정확히 맞는다.
+        for (int i = 0; i < winners.size(); i++) {
+            seat = nextAfter(seat, winners);
+            int award = share + (i < remainder ? 1 : 0);
+            awards.put(seat, award);
+        }
+        List<HandResult.Entry> entries = new ArrayList<>();
+        for (Player player : active) {
+            int award = awards.getOrDefault(player.id, 0);
+            player.chips += award;
+            HandEvaluator.Value value = values.get(player.id);
+            entries.add(new HandResult.Entry(player.id, player.nickname, value.category(), award,
+                    player.hand, value.cards()));
+            if (award > 0) {
+                notices.add(player.nickname + ": " + value.name() + " / 판돈 " + award + "개 수령");
+            }
+        }
+        result = new HandResult(handNumber, "SHOWDOWN", total, entries);
+        finishHand(Phase.SHOWDOWN);
+        notices.add("쇼다운 정산 완료. 판 결과 탭에서 공개 카드와 지급액을 확인하세요.");
+    }
+
+    private void finishHand(Phase finishedPhase) {
+        pot = currentBet = turnId = 0;
+        pending.clear();
+        for (Player player : players.values()) { player.bet = player.contribution = 0; }
+        phase = finishedPhase;
     }
 
     private void clearDeparted() {
-        for (Player p : players.values()) {
-            if (!p.connected && phase == Phase.SHOWDOWN) {
-                // 판정 미구현 상태에서 퇴장한 사람의 미정산액을 반환한 것으로 처리한다.
-                // 그 금액을 pot에서 빼야 나머지 사람에게 중복 반환되지 않는다.
-                pot -= p.contribution;
-                p.chips += p.contribution;
-                p.contribution = 0;
-            }
-        }
         players.values().removeIf(p -> !p.connected);
     }
 
@@ -262,6 +297,7 @@ public final class GameTable {
         Player p = players.get(id);
         return p == null ? List.of() : new ArrayList<>(p.hand);
     }
+    public HandResult getResult() { return result; }
     public GameState snapshot() {
         List<GameState.Seat> seats = new ArrayList<>();
         for (Player p : players.values()) {

@@ -12,6 +12,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
@@ -50,6 +51,9 @@ public final class GameView extends JPanel {
     private final JButton sendButton = new JButton("전송");
     private final JTextField chatField = new JTextField();
     private final JTextArea chatArea = new JTextArea();
+    private final JTextArea resultArea = new JTextArea();
+    private final JTabbedPane infoTabs = new JTabbedPane();
+    private long displayedResult; // 같은 결과를 다시 받아도 탭을 반복 전환하지 않는다.
     private final JLabel statusLabel = new JLabel("서버 주소와 닉네임을 입력해 주세요.");
     private final JLabel phaseLabel = new JLabel("게임 대기", SwingConstants.CENTER);
     private final JLabel playersLabel = new JLabel("참가자 0 / 6");
@@ -71,7 +75,7 @@ public final class GameView extends JPanel {
         JPanel header = new JPanel();
         header.setOpaque(false);
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("텍사스 홀덤 · 3주차");
+        JLabel title = new JLabel("텍사스 홀덤 · 4주차");
         title.setFont(new Font("Dialog", Font.BOLD, 25));
         header.add(title);
         JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 10));
@@ -82,6 +86,8 @@ public final class GameView extends JPanel {
         connection.add(new JLabel("닉네임")); connection.add(nicknameField);
         connection.add(connectButton); connection.add(disconnectButton);
         header.add(connection);
+        statusLabel.setMaximumSize(new Dimension(2000, 24));
+        statusLabel.setAlignmentX(LEFT_ALIGNMENT);
         header.add(statusLabel);
         add(header, BorderLayout.NORTH);
 
@@ -109,9 +115,11 @@ public final class GameView extends JPanel {
         phaseLabel.setForeground(Color.WHITE);
         phaseLabel.setAlignmentX(CENTER_ALIGNMENT);
         phaseLabel.setFont(new Font("Dialog", Font.BOLD, 18));
+        phaseLabel.setMaximumSize(new Dimension(2000, 32));
         board.add(phaseLabel);
         for (JLabel label : new JLabel[] {potLabel, turnLabel}) {
             label.setForeground(Color.WHITE); label.setAlignmentX(CENTER_ALIGNMENT);
+            label.setMaximumSize(new Dimension(2000, 28));
             label.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0)); board.add(label);
         }
         board.add(boardLabel("공용 카드"));
@@ -149,12 +157,19 @@ public final class GameView extends JPanel {
         JPanel chat = new JPanel(new BorderLayout(6, 8));
         chat.setOpaque(false);
         chat.setPreferredSize(new Dimension(300, 500));
-        chat.add(new JLabel("채팅 및 게임 안내"), BorderLayout.NORTH);
+        chat.add(new JLabel("채팅과 이번 판 결과"), BorderLayout.NORTH);
         chatArea.setEditable(false);
         chatArea.setLineWrap(true);
         chatArea.setWrapStyleWord(true);
         chatArea.setMargin(new java.awt.Insets(10, 10, 10, 10));
-        chat.add(new JScrollPane(chatArea), BorderLayout.CENTER);
+        resultArea.setEditable(false);
+        resultArea.setLineWrap(true);
+        resultArea.setWrapStyleWord(true);
+        resultArea.setMargin(new java.awt.Insets(10, 10, 10, 10));
+        resultArea.setText("판이 끝나면 승자와 정산 결과를 표시합니다.");
+        infoTabs.addTab("채팅 및 안내", new JScrollPane(chatArea));
+        infoTabs.addTab("판 결과", new JScrollPane(resultArea));
+        chat.add(infoTabs, BorderLayout.CENTER);
         JPanel chatInput = new JPanel(new BorderLayout(6, 0));
         chatInput.add(chatField, BorderLayout.CENTER);
         chatInput.add(sendButton, BorderLayout.EAST);
@@ -218,6 +233,7 @@ public final class GameView extends JPanel {
         if (!connected || text.isEmpty()) { return; }
         if (text.length() > 200) { showError("채팅은 200자까지 입력할 수 있습니다."); return; }
         actions.sendChat(text);
+        infoTabs.setSelectedIndex(0);
         chatField.setText("");
     }
 
@@ -255,6 +271,7 @@ public final class GameView extends JPanel {
         betHelpLabel.setText("이번 단계 총액을 입력하세요.");
         for (JLabel label : boardLabels) { displayCard(label, null, "-"); }
         setHand(List.of());
+        setResult(HandResult.empty());
         statusLabel.setForeground(Color.DARK_GRAY);
         statusLabel.setText(message);
     }
@@ -288,11 +305,12 @@ public final class GameView extends JPanel {
             displayCard(boardLabels[i], i < state.board.size() ? state.board.get(i) : null, "-");
         }
         statusLabel.setForeground(Color.DARK_GRAY);
-        statusLabel.setText(state.phase.equals("SHOWDOWN") ? "리버 베팅이 끝났습니다. 다음 연습판 시작 시 미정산 베팅액을 돌려줍니다."
+        statusLabel.setText(state.phase.equals("SHOWDOWN") ? "족보 판정과 칩 지급이 끝났습니다. 판 결과 탭을 확인하세요."
                 : state.running() ? (state.turnId == myId ? "내 차례입니다. 행동을 선택하세요." : "다른 참가자의 행동을 기다리고 있습니다.")
                 : "방장이 시작하면 다음 판을 진행합니다. D는 딜러, SB·BB는 블라인드 자리입니다.");
-        startButton.setText(state.phase.equals("SHOWDOWN") ? "베팅액 반환 후 다음 연습판" : "게임 시작 / 다음 판");
-        startButton.setEnabled(connected && myId == state.hostId && connectedCount >= 2 && !state.running());
+        startButton.setText("게임 시작 / 다음 판");
+        long eligible = state.seats.stream().filter(p -> !p.status().equals("LEFT") && p.chips() > 20).count();
+        startButton.setEnabled(connected && myId == state.hostId && eligible >= 2 && !state.running());
         GameState.Seat me = state.find(myId);
         boolean myTurn = connected && state.running() && state.turnId == myId && me != null;
         int toCall = me == null ? 0 : state.currentBet - me.bet();
@@ -314,6 +332,38 @@ public final class GameView extends JPanel {
             button.setEnabled(false);
         }
         amountField.setEnabled(false);
+    }
+
+    /** 서버가 보낸 정산값을 표시한다. 이 함수에서는 칩을 더하지 않는다. */
+    public void setResult(HandResult result) {
+        if (result.type().equals("NONE")) {
+            resultArea.setText("판이 끝나면 승자와 정산 결과를 표시합니다.");
+            if (displayedResult != 0) { infoTabs.setSelectedIndex(0); }
+            displayedResult = 0;
+            return;
+        }
+        StringBuilder text = new StringBuilder("제 " + result.handNumber() + "판 정산\n");
+        text.append("전체 판돈: ").append(result.totalPot()).append("개\n");
+        long winners = result.entries().stream().filter(e -> e.award() > 0).count();
+        text.append(winners > 1 ? "무승부 · 판돈 나누기" : "승자에게 판돈 지급").append("\n\n");
+        for (HandResult.Entry entry : result.entries()) {
+            text.append(entry.nickname()).append(entry.award() > 0 ? " · 승리" : " · 패배").append('\n');
+            text.append(HandEvaluator.categoryName(entry.category())).append(" / 수령 ")
+                    .append(entry.award()).append("개\n");
+            if (!entry.hand().isEmpty()) {
+                text.append("개인 카드: ").append(cardText(entry.hand())).append('\n');
+                text.append("최상위 5장: ").append(cardText(entry.bestFive())).append('\n');
+            } else { text.append("폴드 승리이므로 카드를 공개하지 않습니다.\n"); }
+            text.append('\n');
+        }
+        resultArea.setText(text.toString());
+        resultArea.setCaretPosition(0);
+        if (displayedResult != result.handNumber()) { infoTabs.setSelectedIndex(1); }
+        displayedResult = result.handNumber();
+    }
+
+    private static String cardText(List<Card> cards) {
+        return cards.stream().map(Card::toString).collect(java.util.stream.Collectors.joining(", "));
     }
 
     public void setHand(List<Card> hand) {

@@ -31,7 +31,7 @@ public class ServerMain {
 
     private void run(int port) throws IOException {
         try (ServerSocket server = new ServerSocket(port)) {
-            System.out.println("3주차 서버: 포트 " + port + "에서 접속 대기 중");
+            System.out.println("4주차 서버: 포트 " + port + "에서 접속 대기 중");
             while (true) {
                 Socket socket = server.accept();
                 // 한 명의 입력을 기다리는 동안 다른 접속도 받을 수 있게 분리한다.
@@ -58,6 +58,9 @@ public class ServerMain {
         StringBuilder hand = new StringBuilder("/HAND");
         for (Card card : table.getHand(client.player.id)) { hand.append(' ').append(card.toWire()); }
         client.send(hand.toString());
+        // 결과를 다시 보내도 칩은 변하지 않는다. 지급은 GameTable에서 이미 끝났다.
+        // 대기 또는 새 판은 NONE을 보내 이전 결과 화면을 비운다.
+        client.send(table.getResult().toWire());
     }
 
     private class ClientHandler implements Runnable {
