@@ -31,7 +31,7 @@ public class ServerMain {
 
     private void run(int port) throws IOException {
         try (ServerSocket server = new ServerSocket(port)) {
-            System.out.println("4주차 서버: 포트 " + port + "에서 접속 대기 중");
+            System.out.println("5주차 서버: 포트 " + port + "에서 접속 대기 중");
             while (true) {
                 Socket socket = server.accept();
                 // 한 명의 입력을 기다리는 동안 다른 접속도 받을 수 있게 분리한다.
@@ -146,6 +146,8 @@ public class ServerMain {
                     table.requireRevision(receivedRevision);
                     if (fields[0].equals("/START") && fields.length == 2) {
                         table.startGame(player.id);
+                    } else if (fields[0].equals("/RESET") && fields.length == 2) {
+                        table.resetGame(player.id);
                     } else if (fields[0].equals("/ACTION") && fields.length >= 3 && fields.length <= 4) {
                         String action = fields[2];
                         boolean needsAmount = action.equals("BET") || action.equals("RAISE");
