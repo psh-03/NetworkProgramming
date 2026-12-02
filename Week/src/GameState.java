@@ -6,7 +6,7 @@ import java.util.List;
  */
 public final class GameState {
     // record는 값을 보관하는 자료형이다. id(), chips() 등 접근자가 자동 생성된다.
-    public record Seat(int id, String nickname, int chips, int bet, String status) { }
+    public record Seat(int id, String nickname, int chips, int bet, String status, int contribution, boolean canRaise) { }
     public final long revision;
     public final int hostId, dealerId, smallBlindId, bigBlindId, turnId;
     public final String phase;
@@ -38,7 +38,8 @@ public final class GameState {
                 .append(minRaise).append(' ').append(seats.size());
         for (Seat p : seats) {
             s.append(' ').append(p.id()).append(',').append(p.nickname()).append(',')
-                    .append(p.chips()).append(',').append(p.bet()).append(',').append(p.status());
+                    .append(p.chips()).append(',').append(p.bet()).append(',').append(p.status()).append(',')
+                    .append(p.contribution()).append(',').append(p.canRaise() ? 1 : 0);
         }
         s.append(' ');
         if (board.isEmpty()) { s.append('-'); }
@@ -58,8 +59,9 @@ public final class GameState {
         List<Seat> seats = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             String[] p = f[i + 12].split(",");
-            if (p.length != 5) { throw new IllegalArgumentException("참가자 형식 오류"); }
-            seats.add(new Seat(Integer.parseInt(p[0]), p[1], Integer.parseInt(p[2]), Integer.parseInt(p[3]), p[4]));
+            if (p.length != 7) { throw new IllegalArgumentException("참가자 형식 오류"); }
+            seats.add(new Seat(Integer.parseInt(p[0]), p[1], Integer.parseInt(p[2]), Integer.parseInt(p[3]), p[4],
+                    Integer.parseInt(p[5]), p[6].equals("1")));
         }
         List<Card> board = new ArrayList<>();
         if (!f[12 + count].equals("-")) {

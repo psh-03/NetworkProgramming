@@ -45,7 +45,7 @@ public final class ClientMain implements GameView.Actions {
     }
 
     private void showWindow() {
-        JFrame frame = new JFrame("텍사스 홀덤 - 4주차");
+        JFrame frame = new JFrame("텍사스 홀덤 - 5주차");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         // 작은 화면에서도 아래쪽 행동 버튼에 접근할 수 있게 스크롤을 허용한다.
         frame.setContentPane(new JScrollPane(view));
@@ -94,7 +94,7 @@ public final class ClientMain implements GameView.Actions {
                     try { handle(message); }
                     catch (IllegalArgumentException | IndexOutOfBoundsException e) {
                         disconnect();
-                        view.showError("서버 메시지 형식이 다릅니다. 4주차 서버와 클라이언트를 함께 사용하세요.");
+                        view.showError("서버 메시지 형식이 다릅니다. 5주차 서버와 클라이언트를 함께 사용하세요.");
                     }
                 });
             }
@@ -164,6 +164,12 @@ public final class ClientMain implements GameView.Actions {
         if (state == null) { return; }
         view.setActionPending();
         send("/START " + state.revision);
+    }
+
+    @Override public void resetGame() {
+        if (state == null) { return; }
+        view.setActionPending();
+        send("/RESET " + state.revision);
     }
 
     @Override public void play(String action, int amount) {
