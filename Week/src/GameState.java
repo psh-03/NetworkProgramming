@@ -75,7 +75,7 @@ public final class GameState {
             case "FLOP" -> "플롭";
             case "TURN" -> "턴";
             case "RIVER" -> "리버";
-            case "SHOWDOWN" -> "리버 종료 · 판정 대기";
+            case "SHOWDOWN" -> "쇼다운 정산 완료";
             case "FINISHED" -> "폴드 승리 · 판 종료";
             default -> "게임 대기";
         };

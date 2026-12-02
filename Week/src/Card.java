@@ -24,6 +24,9 @@ public class Card {
         return suit == 'H' || suit == 'D';
     }
 
+    public int getRank() { return rank; }
+    public char getSuit() { return suit; }
+
     public String getSuitName() {
         return switch (suit) {
             case 'S' -> "스페이드";
