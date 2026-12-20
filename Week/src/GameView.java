@@ -1,27 +1,9 @@
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
+import java.awt.*;
 import java.util.List;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTable;
-import javax.swing.JTabbedPane;
-import javax.swing.JTextArea;
-import javax.swing.JTextField;
-import javax.swing.SwingConstants;
-import javax.swing.table.DefaultTableModel;
+import javax.swing.*;
 
-/** 화면 배치와 버튼 이벤트. 담당: 표신현
- * 통신은 Actions를 통해 ClientMain에 요청한다. 이 클래스는 Socket을 만들지 않는다.
- */
-public final class GameView extends JPanel {
+/** 화면 입력은 Actions를 통해 ClientMain으로 전달한다. 소켓과 게임 규칙은 화면에서 다루지 않는다. */
+public final class GameView extends JPanel implements Scrollable {
     private static final long serialVersionUID = 1L;
 
     public interface Actions {
@@ -33,156 +15,218 @@ public final class GameView extends JPanel {
         void play(String action, int amount);
     }
 
-    private final JTextField hostField = new JTextField("127.0.0.1", 11);
-    private final JTextField portField = new JTextField("5555", 5);
-    private final JTextField nicknameField = new JTextField(9);
-    private final JButton connectButton = new JButton("접속");
-    private final JButton disconnectButton = new JButton("나가기");
-    private final JButton startButton = new JButton("게임 시작");
-    private final JButton resetButton = new JButton("새 게임 · 칩 초기화");
-    private final JButton allInButton = new JButton("올인");
-    private final JButton checkButton = new JButton("체크");
-    private final JButton callButton = new JButton("콜");
-    private final JButton foldButton = new JButton("폴드");
-    private final JButton betButton = new JButton("베트");
-    private final JTextField amountField = new JTextField("20", 6);
-    private final JLabel betHelpLabel = new JLabel("이번 단계 총액을 입력하세요.", SwingConstants.CENTER);
-    private final JLabel potLabel = new JLabel("판돈 0", SwingConstants.CENTER);
-    private final JLabel turnLabel = new JLabel("", SwingConstants.CENTER);
-    private final JLabel[] boardLabels = {cardLabel("-"), cardLabel("-"), cardLabel("-"), cardLabel("-"), cardLabel("-")};
-    private transient GameState state; // Swing 직렬화 대상이 아닌 현재 화면 정보
-    private final JButton sendButton = new JButton("전송");
-    private final JTextField chatField = new JTextField();
+    private final JTextField hostField = TableStyle.input("127.0.0.1", 128);
+    private final JTextField portField = TableStyle.input("5555", 66);
+    private final JTextField nicknameField = TableStyle.input("", 133);
+    private final JTextField amountField = TableStyle.input("20", 88);
+    private final JTextField chatField = TableStyle.input("", 110);
+    private final JButton connectButton = TableStyle.button("접속", TableStyle.MINT, 76);
+    private final JButton disconnectButton = TableStyle.button("나가기", TableStyle.LINE, 77);
+    private final JButton startButton = TableStyle.button("게임 시작", TableStyle.MINT, 162);
+    private final JButton resetButton = TableStyle.button("칩 초기화", TableStyle.LINE, 116);
+    private final JButton sendButton = TableStyle.button("전송", TableStyle.MINT, 58);
+    private final JButton checkButton = TableStyle.button("체크", TableStyle.LINE, 100);
+    private final JButton callButton = TableStyle.button("콜", TableStyle.MINT, 118);
+    private final JButton foldButton = TableStyle.button("폴드", TableStyle.LINE, 100);
+    private final JButton allInButton = TableStyle.button("올인", TableStyle.RED, 100);
+    private final JButton betButton = TableStyle.button("베트", TableStyle.GOLD, 115);
+    private final JButton minButton = TableStyle.button("최소", TableStyle.LINE, 54);
+    private final JButton halfButton = TableStyle.button("하프 팟", TableStyle.LINE, 60);
+    private final JButton potButton = TableStyle.button("팟", TableStyle.LINE, 54);
+    private final JLabel title = TableStyle.label("텍사스 홀덤", 22, TableStyle.TEXT);
+    private final JLabel online = TableStyle.label("", 14, TableStyle.MINT);
+    private final JLabel phaseLabel = TableStyle.label("게임 대기", 17, TableStyle.TEXT);
+    private final JLabel potLabel = TableStyle.label("", 13, TableStyle.MUTED);
+    private final JLabel turnLabel = TableStyle.label("", 15, TableStyle.MINT);
+    private final JLabel statusLabel = TableStyle.label("", 14, TableStyle.MUTED);
+    private final JLabel betHelpLabel = TableStyle.label("", 13, TableStyle.MUTED);
+    private final JLabel playersLabel = TableStyle.label("", 14, TableStyle.TEXT);
+    private final JLabel hostLabel = TableStyle.label("", 12, TableStyle.GOLD);
+    private final JPanel playerRows = TableStyle.row(new GridLayout(0, 1, 0, 2));
     private final JTextArea chatArea = new JTextArea();
     private final JTextArea resultArea = new JTextArea();
     private final JTabbedPane infoTabs = new JTabbedPane();
-    private long displayedResult; // 같은 결과를 다시 받아도 탭을 반복 전환하지 않는다.
-    private final JLabel statusLabel = new JLabel("서버 주소와 닉네임을 입력해 주세요.");
-    private final JLabel phaseLabel = new JLabel("게임 대기", SwingConstants.CENTER);
-    private final JLabel playersLabel = new JLabel("참가자 0 / 6");
-    private final JLabel[] handLabels = {cardLabel("?"), cardLabel("?")};
-    private final DefaultTableModel playerModel = new DefaultTableModel(
-            new String[] {"닉네임", "보유 칩", "이번 베팅", "누적 베팅", "상태", "역할"}, 0) {
-        private static final long serialVersionUID = 1L;
-        @Override public boolean isCellEditable(int row, int column) { return false; }
-    };
+    private final JPanel login = TableStyle.row(new FlowLayout(FlowLayout.RIGHT, 7, 0));
+    private final JPanel commands = TableStyle.panel(new CardLayout());
+    private final CardView[] boardLabels = new CardView[5];
+    private final CardView[] handLabels = {new CardView(true), new CardView(true)};
+    private final PokerTable table;
+    private transient GameState state;
+    private long displayedResult;
     private boolean connected;
     private int myId;
 
     public GameView(Actions actions) {
-        setLayout(new BorderLayout(16, 14));
-        setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
-        setBackground(new Color(244, 246, 248));
-        setPreferredSize(new Dimension(1180, 870));
+        setLayout(new BorderLayout());
+        setBackground(TableStyle.BACK);
+        setPreferredSize(new Dimension(920, 780));
+        for (int i = 0; i<5; i++) boardLabels[i] = new CardView(false);
+        table = new PokerTable(boardLabels, handLabels);
+        add(createHeader(), BorderLayout.NORTH);
 
-        JPanel header = new JPanel();
-        header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("텍사스 홀덤 · 5주차");
-        title.setFont(new Font("Dialog", Font.BOLD, 25));
-        header.add(title);
-        JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 10));
-        connection.setAlignmentX(LEFT_ALIGNMENT);
-        connection.setOpaque(false);
-        connection.add(new JLabel("서버")); connection.add(hostField);
-        connection.add(new JLabel("포트")); connection.add(portField);
-        connection.add(new JLabel("닉네임")); connection.add(nicknameField);
-        connection.add(connectButton); connection.add(disconnectButton);
-        header.add(connection);
-        statusLabel.setMaximumSize(new Dimension(2000, 24));
-        statusLabel.setAlignmentX(LEFT_ALIGNMENT);
-        header.add(statusLabel);
-        add(header, BorderLayout.NORTH);
+        JPanel body = TableStyle.row(new BorderLayout(12, 0));
+        body.setBorder(BorderFactory.createEmptyBorder(10, 16, 14, 16));
+        JPanel play = TableStyle.row(new BorderLayout(0, 6));
+        JPanel stage = TableStyle.row(new BorderLayout());
+        stage.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+        stage.add(phaseLabel, BorderLayout.WEST);
+        potLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        stage.add(potLabel, BorderLayout.CENTER);
+        play.add(stage, BorderLayout.NORTH);
+        play.add(table, BorderLayout.CENTER);
+        play.add(createCommands(), BorderLayout.SOUTH);
+        body.add(play, BorderLayout.CENTER);
+        body.add(createSidebar(), BorderLayout.EAST);
+        add(body, BorderLayout.CENTER);
+        listen(actions);
+        setDisconnected("서버 주소와 닉네임을 입력해 주세요.");
+    }
 
-        JPanel center = new JPanel(new BorderLayout(16, 0));
-        center.setOpaque(false);
-        JPanel left = new JPanel(new BorderLayout(0, 12));
-        left.setOpaque(false);
-        JPanel players = new JPanel(new BorderLayout(0, 6));
-        players.setOpaque(false);
-        JTable playerTable = new JTable(playerModel);
-        playerTable.setRowHeight(25);
-        playerTable.setFocusable(false);
-        playerTable.getTableHeader().setReorderingAllowed(false);
-        JScrollPane playerScroll = new JScrollPane(playerTable);
-        playerScroll.setColumnHeaderView(playerTable.getTableHeader());
-        playerScroll.setPreferredSize(new Dimension(600, 180));
-        players.add(playersLabel, BorderLayout.NORTH);
-        players.add(playerScroll, BorderLayout.CENTER);
-        left.add(players, BorderLayout.NORTH);
+    // 작은 창에서는 먼저 패와 테이블을 함께 축소하고, 조작이 어려워지면 스크롤한다.
+    public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+    public boolean getScrollableTracksViewportWidth() { return getParent() != null && getParent().getWidth() >= 785; }
+    public boolean getScrollableTracksViewportHeight() { return getParent() != null && getParent().getHeight() >= 665; }
+    public int getScrollableUnitIncrement(Rectangle r, int axis, int direction) { return 24; }
+    public int getScrollableBlockIncrement(Rectangle r, int axis, int direction) { return 125; }
 
-        JPanel board = new JPanel();
-        board.setLayout(new BoxLayout(board, BoxLayout.Y_AXIS));
-        board.setBackground(new Color(25, 82, 65));
-        board.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        phaseLabel.setForeground(Color.WHITE);
-        phaseLabel.setAlignmentX(CENTER_ALIGNMENT);
-        phaseLabel.setFont(new Font("Dialog", Font.BOLD, 18));
-        phaseLabel.setMaximumSize(new Dimension(2000, 32));
-        board.add(phaseLabel);
-        for (JLabel label : new JLabel[] {potLabel, turnLabel}) {
-            label.setForeground(Color.WHITE); label.setAlignmentX(CENTER_ALIGNMENT);
-            label.setMaximumSize(new Dimension(2000, 28));
-            label.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0)); board.add(label);
-        }
-        board.add(boardLabel("공용 카드"));
-        JPanel community = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
-        community.setOpaque(false);
-        for (JLabel label : boardLabels) { community.add(label); }
-        community.setMaximumSize(new Dimension(2000, 76));
-        board.add(community);
-        board.add(boardLabel("내 카드"));
-        JPanel hand = new JPanel(new FlowLayout(FlowLayout.CENTER, 14, 4));
-        hand.setOpaque(false);
-        for (JLabel label : handLabels) { hand.add(label); }
-        hand.setMaximumSize(new Dimension(2000, 76));
-        board.add(hand);
-        JPanel basicActions = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        basicActions.setOpaque(false);
-        basicActions.add(checkButton); basicActions.add(callButton); basicActions.add(foldButton); basicActions.add(allInButton);
-        basicActions.setMaximumSize(new Dimension(2000, 40));
-        board.add(basicActions);
-        JPanel betting = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 4));
-        betting.setOpaque(false);
-        JLabel totalLabel = new JLabel("이번 단계 총액"); totalLabel.setForeground(Color.WHITE);
-        betting.add(totalLabel); betting.add(amountField); betting.add(betButton);
-        betting.setMaximumSize(new Dimension(2000, 40));
-        board.add(betting);
-        betHelpLabel.setForeground(Color.WHITE); betHelpLabel.setAlignmentX(CENTER_ALIGNMENT);
-        betHelpLabel.setMaximumSize(new Dimension(2000, 24));
-        board.add(betHelpLabel);
-        board.add(Box.createVerticalStrut(4));
-        JPanel gameActions = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 2));
-        gameActions.setOpaque(false);
-        gameActions.add(startButton); gameActions.add(resetButton);
-        gameActions.setMaximumSize(new Dimension(2000, 36));
-        board.add(gameActions);
-        left.add(board, BorderLayout.CENTER);
-        center.add(left, BorderLayout.CENTER);
+    private JPanel createHeader() {
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(TableStyle.PANEL);
+        bar.setBorder(BorderFactory.createEmptyBorder(13, 18, 13, 16));
+        title.setIcon(TableStyle.logo());
+        bar.add(title, BorderLayout.WEST);
+        login.add(TableStyle.label("서버", 13, TableStyle.MUTED)); login.add(hostField);
+        login.add(TableStyle.label("포트", 13, TableStyle.MUTED)); login.add(portField);
+        login.add(TableStyle.label("닉네임", 13, TableStyle.MUTED)); login.add(nicknameField);
+        login.add(connectButton);
+        JPanel details = TableStyle.row(new BorderLayout(15, 0));
+        online.setHorizontalAlignment(SwingConstants.RIGHT);
+        details.add(online, BorderLayout.CENTER);
+        details.add(login, BorderLayout.EAST);
+        bar.add(details, BorderLayout.CENTER);
+        bar.add(disconnectButton, BorderLayout.EAST);
+        return bar;
+    }
 
-        JPanel chat = new JPanel(new BorderLayout(6, 8));
-        chat.setOpaque(false);
-        chat.setPreferredSize(new Dimension(300, 500));
-        chat.add(new JLabel("채팅과 이번 판 결과"), BorderLayout.NORTH);
-        chatArea.setEditable(false);
-        chatArea.setLineWrap(true);
-        chatArea.setWrapStyleWord(true);
-        chatArea.setMargin(new java.awt.Insets(10, 10, 10, 10));
-        resultArea.setEditable(false);
-        resultArea.setLineWrap(true);
-        resultArea.setWrapStyleWord(true);
-        resultArea.setMargin(new java.awt.Insets(10, 10, 10, 10));
-        resultArea.setText("판이 끝나면 승자와 정산 결과를 표시합니다.");
-        infoTabs.addTab("채팅 및 안내", new JScrollPane(chatArea));
-        infoTabs.addTab("판 결과", new JScrollPane(resultArea));
+    private JPanel createCommands() {
+        // 게임 중에는 베팅 버튼, 판이 끝나면 다음 판 시작 버튼을 같은 위치에 놓는다.
+        commands.setPreferredSize(new Dimension(500, 140));
+        commands.setBorder(BorderFactory.createEmptyBorder(10, 14, 13, 14));
+        JPanel playing = TableStyle.row(new BorderLayout(0, 8));
+        JPanel line = TableStyle.row(new BorderLayout(7, 0));
+        line.add(turnLabel, BorderLayout.WEST);
+        betHelpLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        line.add(betHelpLabel, BorderLayout.CENTER);
+        playing.add(line, BorderLayout.NORTH);
+
+        JPanel moves = TableStyle.row(new GridLayout(1, 4, 8, 0));
+        moves.add(foldButton);
+        moves.add(checkButton);
+        moves.add(callButton);
+        moves.add(allInButton);
+        playing.add(moves, BorderLayout.CENTER);
+        JPanel raises = TableStyle.row(new BorderLayout(7, 0));
+        JPanel money = TableStyle.row(new BorderLayout(8, 0));
+        money.add(TableStyle.label("이번 총액", 13, TableStyle.MUTED), BorderLayout.WEST);
+        amountField.setHorizontalAlignment(JTextField.RIGHT);
+        money.add(amountField, BorderLayout.CENTER);
+        raises.add(money, BorderLayout.CENTER);
+        JPanel sizes = TableStyle.row(new FlowLayout(FlowLayout.TRAILING, 6, 0));
+        sizes.add(minButton);
+        sizes.add(halfButton);
+        sizes.add(potButton);
+        sizes.add(betButton);
+        raises.add(sizes, BorderLayout.EAST);
+        halfButton.setToolTipText("콜한 뒤의 판돈을 기준으로 절반만큼 올릴 총액을 입력합니다.");
+        potButton.setToolTipText("콜한 뒤의 판돈만큼 올릴 총액을 입력합니다.");
+        playing.add(raises, BorderLayout.SOUTH);
+
+        JPanel lobby = TableStyle.row(new GridLayout(2, 1));
+        statusLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        lobby.add(statusLabel);
+        JPanel next = TableStyle.row(new FlowLayout(FlowLayout.CENTER, 10, 7));
+        next.add(startButton);
+        next.add(resetButton);
+        lobby.add(next);
+        commands.add(lobby,"대기"); commands.add(playing,"진행");
+        return commands;
+    }
+
+    private JPanel createSidebar() {
+        JPanel side = TableStyle.row(new BorderLayout(0, 10));
+        side.setPreferredSize(new Dimension(252, 400));
+        JPanel players = TableStyle.panel(new BorderLayout(0, 9));
+        players.setBorder(BorderFactory.createEmptyBorder(11, 9, 10, 9));
+        JPanel head = TableStyle.row(new BorderLayout(2, 0));
+        playersLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 7));
+        head.add(playersLabel, BorderLayout.WEST);
+        hostLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        head.add(hostLabel, BorderLayout.CENTER);
+        players.add(head, BorderLayout.NORTH);
+        players.add(playerRows, BorderLayout.CENTER);
+        side.add(players, BorderLayout.NORTH);
+
+        JPanel chat = TableStyle.panel(new BorderLayout(0, 6));
+        chat.setBorder(BorderFactory.createEmptyBorder(0, 4, 9, 4));
+        infoTabs.addTab("채팅 · 안내", TableStyle.history(chatArea));
+        infoTabs.addTab("판 결과", TableStyle.history(resultArea));
+        TableStyle.tabs(infoTabs);
         chat.add(infoTabs, BorderLayout.CENTER);
-        JPanel chatInput = new JPanel(new BorderLayout(6, 0));
-        chatInput.add(chatField, BorderLayout.CENTER);
-        chatInput.add(sendButton, BorderLayout.EAST);
-        chat.add(chatInput, BorderLayout.SOUTH);
-        center.add(chat, BorderLayout.EAST);
-        add(center, BorderLayout.CENTER);
+        JPanel input = TableStyle.row(new BorderLayout(6, 0));
+        input.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+        input.add(chatField, BorderLayout.CENTER);
+        input.add(sendButton, BorderLayout.EAST);
+        chat.add(input, BorderLayout.SOUTH);
+        side.add(chat, BorderLayout.CENTER);
+        return side;
+    }
 
+    private JPanel playerRow(String name, String chips, String bet, String total, boolean active, boolean header) {
+        JPanel panel = TableStyle.row(new BorderLayout(0, 0));
+        panel.setPreferredSize(new Dimension(232, header?25:29));
+        panel.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 5));
+        if (active) { panel.setOpaque(true); panel.setBackground(new Color(0x1d403e)); }
+        Color color = active?TableStyle.MINT:header?TableStyle.MUTED:TableStyle.TEXT;
+        int size = header?12:13;
+        JLabel nickname = TableStyle.label(name, size, color);
+        nickname.setToolTipText(name);
+        panel.add(nickname, BorderLayout.CENTER);
+        JPanel numbers = TableStyle.row(new GridLayout(1, 3, 2, 0));
+        numbers.setPreferredSize(new Dimension(144, 24));
+        for (String value:new String[]{chips, bet, total}) {
+            JLabel number = TableStyle.label(value, size, color);
+            number.setHorizontalAlignment(SwingConstants.RIGHT);
+            numbers.add(number);
+        }
+        panel.add(numbers, BorderLayout.EAST);
+        return panel;
+    }
+
+    private void updatePlayers() {
+        playerRows.removeAll();
+        playerRows.add(playerRow("닉네임","보유 칩","베팅","누적", false, true));
+        hostLabel.setText("");
+        int count = 0;
+        if (state != null) for (GameState.Seat p:state.seats) {
+            if (!p.status().equals("LEFT")) count++;
+            if (p.id() == state.hostId) hostLabel.setText("방장  "+p.nickname());
+            String who = p.nickname()+(p.id() == myId?" · 나":"");
+            playerRows.add(playerRow(who, PokerTable.number(p.chips()), String.valueOf(p.bet()),
+                    String.valueOf(p.contribution()), p.id() == state.turnId, false));
+        }
+        playersLabel.setText("참가자   "+count+" / 6");
+        if (count == 0) playerRows.add(TableStyle.label("접속한 참가자가 없습니다.", 12, TableStyle.MUTED));
+        playerRows.revalidate();
+        playerRows.repaint();
+    }
+
+    // 접속과 게임 입력은 ClientMain으로 전달하고, 채팅과 금액 입력은 엔터로도 처리한다.
+    private void listen(Actions actions) {
+        nicknameField.addActionListener(e -> connectButton.doClick());
+        amountField.addActionListener(e -> betButton.doClick());
+        minButton.addActionListener(e -> preset(0));
+        halfButton.addActionListener(e -> preset(0.5));
+        potButton.addActionListener(e -> preset(1));
         connectButton.addActionListener(event -> {
             try {
                 int port = Integer.parseInt(portField.getText().trim());
@@ -213,27 +257,18 @@ public final class GameView extends JPanel {
         });
         sendButton.addActionListener(event -> submitChat(actions));
         chatField.addActionListener(event -> submitChat(actions));
-        setDisconnected("서버 주소와 닉네임을 입력해 주세요.");
     }
 
-    private static JLabel boardLabel(String text) {
-        JLabel label = new JLabel(text);
-        label.setForeground(Color.WHITE);
-        label.setAlignmentX(CENTER_ALIGNMENT);
-        label.setBorder(BorderFactory.createEmptyBorder(6, 0, 2, 0));
-        return label;
-    }
-
-    private static JLabel cardLabel(String text) {
-        JLabel label = new JLabel(text, SwingConstants.CENTER);
-        label.setPreferredSize(new Dimension(82, 68));
-        label.setMinimumSize(new Dimension(82, 68));
-        label.setOpaque(true);
-        label.setBackground(Color.WHITE);
-        label.setForeground(new Color(35, 44, 55));
-        label.setBorder(BorderFactory.createLineBorder(new Color(207, 216, 222)));
-        label.setFont(new Font("Dialog", Font.BOLD, 22));
-        return label;
+    // 금액 버튼은 입력만 돕는다. 베트 또는 레이즈를 눌러야 서버가 요청을 검사한다.
+    private void preset(double ratio) {
+        if (!betButton.isEnabled() || state == null) return;
+        GameState.Seat me = state.find(myId);
+        // 먼저 콜 금액을 판돈에 더해 팟 크기를 구한 다음 최소 레이즈와 남은 칩을 반영한다.
+        int call = state.currentBet-me.bet();
+        int min = state.currentBet == 0 ? 20 : state.minRaise;
+        int raise = Math.max(min, (int)((state.pot+call)*ratio));
+        int target = Math.min(me.bet()+me.chips(), state.currentBet+raise);
+        amountField.setText(String.valueOf(target));
     }
 
     private void submitChat(Actions actions) {
@@ -247,91 +282,89 @@ public final class GameView extends JPanel {
 
     public void setConnecting() {
         setFieldsEnabled(false);
+        login.setVisible(false);
+        disconnectButton.setVisible(true);
         disconnectButton.setEnabled(true);
-        statusLabel.setText("서버에 연결하는 중입니다.");
-        statusLabel.setForeground(Color.DARK_GRAY);
+        online.setText("서버 연결 중    ");
+        statusLabel.setText("서버에 연결하고 있습니다.");
+        statusLabel.setForeground(TableStyle.MUTED);
+    }
+
+    public String myNickname() {
+        GameState.Seat me = state == null ? null : state.find(myId);
+        return me == null ? "" : me.nickname();
     }
 
     public void setConnected(int id) {
         myId = id;
         connected = true;
+        chatArea.setText(""); chatField.setText("");
         sendButton.setEnabled(true);
         chatField.setEnabled(true);
-        statusLabel.setText("접속되었습니다. 다른 참가자를 기다려 주세요.");
+        statusLabel.setText("서버에 접속했습니다.");
     }
-
     private void setFieldsEnabled(boolean enabled) {
-        hostField.setEnabled(enabled); portField.setEnabled(enabled);
-        nicknameField.setEnabled(enabled); connectButton.setEnabled(enabled);
+        hostField.setEnabled(enabled);
+        portField.setEnabled(enabled);
+        nicknameField.setEnabled(enabled);
+        connectButton.setEnabled(enabled);
     }
 
     public void setDisconnected(String message) {
-        connected = false; myId = 0; state = null;
+        connected = false;
+        myId = 0;
+        state = null;
         setActionPending();
         setFieldsEnabled(true);
-        disconnectButton.setEnabled(false); sendButton.setEnabled(false);
-        chatField.setEnabled(false); startButton.setEnabled(false);
+        disconnectButton.setVisible(false);
+        disconnectButton.setEnabled(false);
+        login.setVisible(true);
+        sendButton.setEnabled(false);
+        chatField.setEnabled(false);
+        online.setText(""); phaseLabel.setText("게임 대기");
+        potLabel.setText("블라인드   10 / 20   ");
+        statusLabel.setText(message);
+        statusLabel.setForeground(TableStyle.MUTED);
         startButton.setText("게임 시작");
-        playerModel.setRowCount(0);
-        playersLabel.setText("참가자 0 / 6");
-        phaseLabel.setText("게임 대기");
-        potLabel.setText("판돈 0"); turnLabel.setText("");
-        betHelpLabel.setText("이번 단계 총액을 입력하세요.");
-        for (JLabel label : boardLabels) { displayCard(label, null, "-"); }
+        resetButton.setVisible(false);
+        ((CardLayout)commands.getLayout()).show(commands,"대기");
+        table.update(null, 0);
+        updatePlayers();
         setHand(List.of());
         setResult(HandResult.empty());
-        statusLabel.setForeground(Color.DARK_GRAY);
-        statusLabel.setText(message);
     }
 
+    /** 서버에서 /STATE를 받을 때마다 좌석과 행동 가능 여부를 함께 갱신한다. */
     public void setTable(GameState snapshot) {
         state = snapshot;
-        playerModel.setRowCount(0);
-        int connectedCount = 0;
-        for (GameState.Seat player : state.seats) {
-            int id = player.id();
-            if (!player.status().equals("LEFT")) { connectedCount++; }
-            String role = id == state.hostId ? "방장 " : "";
-            if (id == state.dealerId) { role += "D "; }
-            if (id == state.smallBlindId) { role += "SB "; }
-            if (id == state.bigBlindId) { role += "BB "; }
-            if (id == myId) { role += "나"; }
-            String status = switch (player.status()) {
-                case "LEFT" -> "퇴장";
-                case "WAIT" -> "다음 판 대기";
-                case "FOLD" -> "폴드";
-                case "ALLIN" -> "올인";
-                case "OUT" -> "칩 없음";
-                default -> id == state.turnId ? "현재 차례" : state.running() ? "참여 중" : "판 종료";
-            };
-            playerModel.addRow(new Object[] {player.nickname(), player.chips(), player.bet(), player.contribution(), status, role});
-        }
-        playersLabel.setText("접속 " + connectedCount + "명 / 자리 " + state.seats.size() + " / 6");
-        phaseLabel.setText(GameState.phaseText(state.phase));
-        potLabel.setText("판돈 " + state.pot + "   |   현재 베팅 총액 " + state.currentBet);
+        updatePlayers();
+        table.update(state, myId);
+        online.setText("●   서버 연결됨     /     "+myNickname()+"    ");
+        phaseLabel.setText(GameState.phaseText(state.phase)+"  ");
+        potLabel.setText("현재 베팅   "+PokerTable.number(state.currentBet)+"       블라인드   10 / 20   ");
         GameState.Seat actor = state.find(state.turnId);
-        turnLabel.setText(actor == null ? " " : "현재 차례: " + actor.nickname());
-        for (int i = 0; i < boardLabels.length; i++) {
-            displayCard(boardLabels[i], i < state.board.size() ? state.board.get(i) : null, "-");
-        }
-        statusLabel.setForeground(Color.DARK_GRAY);
-        statusLabel.setText(state.phase.equals("SHOWDOWN") ? "족보 판정과 칩 지급이 끝났습니다. 판 결과 탭을 확인하세요."
-                : state.running() ? (state.turnId == myId ? "내 차례입니다. 행동을 선택하세요." : "다른 참가자의 행동을 기다리고 있습니다.")
-                : "방장이 시작하면 다음 판을 진행합니다. D는 딜러, SB·BB는 블라인드 자리입니다.");
-        startButton.setText("게임 시작 / 다음 판");
+        turnLabel.setText(actor == null ? "" : actor.id() == myId ? "내 차례" : actor.nickname()+" 차례");
+        turnLabel.setForeground(actor != null && actor.id() == myId ? TableStyle.MINT : TableStyle.TEXT);
+        ((CardLayout)commands.getLayout()).show(commands, state.running()?"진행":"대기");
         long eligible = state.seats.stream().filter(p -> !p.status().equals("LEFT") && p.chips() > 0).count();
-        startButton.setEnabled(connected && myId == state.hostId && eligible >= 2 && !state.running());
-        resetButton.setEnabled(connected && myId == state.hostId && eligible < 2 && !state.running());
-        if (!state.running() && eligible < 2 && connectedCount >= 2) {
-            statusLabel.setText("게임 종료: 칩이 남은 사람이 한 명 이하입니다. 방장이 새 게임을 시작할 수 있습니다.");
-        }
+        long present = state.seats.stream().filter(p -> !p.status().equals("LEFT")).count();
+        boolean host = connected && myId == state.hostId;
+        startButton.setText(state.phase.equals("WAITING") ? "게임 시작" : "다음 판 시작");
+        startButton.setEnabled(host && eligible >= 2 && !state.running());
+        resetButton.setEnabled(host && present >= 2 && eligible<2 && !state.running());
+        resetButton.setVisible(present >= 2 && eligible<2);
+        statusLabel.setForeground(TableStyle.MUTED);
+        statusLabel.setText(present<2 ? "두 명 이상 접속하면 게임을 시작할 수 있습니다." :
+                eligible<2 ? "방장이 칩을 초기화하면 새 게임을 시작할 수 있습니다." :
+                host ? "방장입니다. 준비되면 시작 버튼을 눌러 주세요." : "방장이 시작할 때까지 기다려 주세요.");
         GameState.Seat me = state.find(myId);
         boolean myTurn = connected && state.running() && state.turnId == myId && me != null;
+        // 콜은 현재 베팅과 이미 낸 금액의 차이만큼이며, 보유액을 넘으면 남은 칩만 낸다.
         int toCall = me == null ? 0 : state.currentBet - me.bet();
         int minimum = state.currentBet == 0 ? 20 : state.currentBet + state.minRaise;
         checkButton.setEnabled(myTurn && toCall == 0);
         int payment = me == null ? 0 : Math.min(Math.max(0, toCall), me.chips());
-        callButton.setText("콜 " + payment + (myTurn && payment == me.chips() ? " · 올인" : ""));
+        callButton.setText(payment == 0 ? "콜" : "콜 " + payment + (myTurn && payment == me.chips() ? " · 올인" : ""));
         callButton.setEnabled(myTurn && toCall > 0);
         allInButton.setEnabled(myTurn && (me.bet() + me.chips() <= state.currentBet || me.canRaise()));
         foldButton.setEnabled(myTurn);
@@ -339,12 +372,18 @@ public final class GameView extends JPanel {
         betButton.setEnabled(myTurn && me.canRaise() && me.bet() + me.chips() > state.currentBet);
         amountField.setEnabled(betButton.isEnabled());
         amountField.setText(String.valueOf(me == null ? minimum : Math.min(minimum, me.bet() + me.chips())));
-        betHelpLabel.setText(myTurn ? (me.canRaise() ? "최소 총액 " + minimum + " · 부족하면 올인 가능"
-                : "이번 차례는 체크·콜·폴드만 가능합니다.") : "베팅 총액은 이번 단계에서 낼 누적 금액입니다.");
+        String help = "베팅 총액은 이번 단계에서 낼 누적 금액입니다.";
+        if (myTurn) {
+            if (toCall >= me.chips()) { help = "남은 칩 " + me.chips() + "개로 올인 콜하거나 폴드할 수 있습니다."; }
+            else if (!me.canRaise()) { help = "이번 차례에는 추가 레이즈를 할 수 없습니다."; }
+            else { help = "최소 총액 " + minimum + " · 부족하면 올인 가능"; }
+        }
+        betHelpLabel.setText(help);
+        for (JButton b : new JButton[]{minButton, halfButton, potButton}) b.setEnabled(betButton.isEnabled());
     }
-
+    // 같은 버튼을 연속으로 눌러 중복 요청을 보내지 않도록 응답을 기다린다.
     public void setActionPending() {
-        for (JButton button : new JButton[] {startButton, resetButton, checkButton, callButton, foldButton, betButton, allInButton}) {
+        for (JButton button : new JButton[] {startButton, resetButton, checkButton, callButton, foldButton, betButton, allInButton, minButton, halfButton, potButton}) {
             button.setEnabled(false);
         }
         amountField.setEnabled(false);
@@ -352,6 +391,24 @@ public final class GameView extends JPanel {
 
     /** 서버가 보낸 정산값을 표시한다. 이 함수에서는 칩을 더하지 않는다. */
     public void setResult(HandResult result) {
+        table.showResult(result);
+        if (result.handNumber() > 0 && state != null && !state.running()) {
+            StringBuilder winners = new StringBuilder();
+            for (HandResult.Entry e : result.entries()) {
+                if (e.award() == 0) continue;
+                if (winners.length() > 0) winners.append("     /     ");
+                winners.append(e.nickname()).append("  ").append(HandEvaluator.categoryName(e.category()))
+                        .append("  ·  ").append(PokerTable.number(e.award())).append("개 수령");
+            }
+            if (winners.length() > 0 && !resetButton.isEnabled() && state.seats.size() >= 2) {
+                String summary = winners.toString();
+                if (statusLabel.getFontMetrics(statusLabel.getFont()).stringWidth(summary) > 450) {
+                    summary = "판돈 "+PokerTable.number(result.totalPot())+"개 정산 완료  ·  판 결과에서 지급액을 확인하세요.";
+                }
+                statusLabel.setText(summary);
+                statusLabel.setForeground(TableStyle.GOLD);
+            }
+        }
         if (result.type().equals("NONE")) {
             resultArea.setText("판이 끝나면 승자와 정산 결과를 표시합니다.");
             if (displayedResult != 0) { infoTabs.setSelectedIndex(0); }
@@ -394,27 +451,18 @@ public final class GameView extends JPanel {
     }
 
     public void setHand(List<Card> hand) {
-        for (int i = 0; i < handLabels.length; i++) {
-            Card card = i < hand.size() ? hand.get(i) : null;
-            displayCard(handLabels[i], card, "?");
-        }
-    }
-
-    private static void displayCard(JLabel label, Card card, String empty) {
-        label.setText(card == null ? empty : "<html><center><span style='font-size:10pt'>"
-                + card.getSuitName() + "</span><br><span style='font-size:18pt'>"
-                + card.getRankText() + "</span></center></html>");
-        label.setForeground(card != null && card.isRed() ? new Color(179, 44, 52) : new Color(35, 44, 55));
+        for (int i = 0; i<handLabels.length; i++) handLabels[i].showCard(i<hand.size()?hand.get(i):null);
     }
 
     public void appendChat(String text) {
-        chatArea.append(text + "\n");
+        chatArea.append(text.replaceFirst("^\\[알림\\] ", "· ")+"\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
 
     public void showError(String text) {
-        statusLabel.setForeground(new Color(174, 37, 45));
+        statusLabel.setForeground(TableStyle.RED);
         statusLabel.setText(text);
-        appendChat("[안내] " + text);
+        infoTabs.setSelectedIndex(0);
+        appendChat("[안내] "+text);
     }
 }

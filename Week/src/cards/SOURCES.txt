@@ -1,0 +1,20 @@
+텍사스 홀덤 | 카드 그림 출처
+
+앞면 52장
+Adrian Kennard (RevK), SVG Playing Cards
+https://www.me.uk/cards/
+포커 크기, 중간 크기 인덱스, Goodall 스페이드 에이스를 선택했습니다.
+https://www.me.uk/cards/makeadeck.cgi?view=&super=1&ace=Goodall&back=Goodall&backcolour=%23ffffff
+
+빨간색 뒷면 1장
+AustinGabriel, Public Domain and CC0 Playing Cards
+https://github.com/AustinGabriel/Public-Domain-and-CC0-Playing-Cards
+원본 파일은 svg cards/card backs/card back red.svg입니다.
+
+양쪽 제작자가 표시한 이용 조건은 CC0 1.0입니다.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+원본 SVG를 Inkscape에서 320 × 448 픽셀 PNG로 변환했습니다.
+파일 이름은 서버가 보내는 카드 코드에 맞췄습니다.
+S는 스페이드, H는 하트, D는 다이아몬드, C는 클럽입니다.
+숫자 11부터 14는 각각 J, Q, K, A를 뜻하며 back.png는 뒷면입니다.
