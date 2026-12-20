@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** 한 판의 정산 결과와 통신 형식. 담당: 송준석, 게임 결과 연결: 표신현
- * 5주차: 팟별 지급 내역과 미매칭 금액 반환을 구분한다. 수신 시 칩을 다시 지급하지 않는다.
+ * 팟별 지급 내역과 미매칭 금액 반환을 구분한다. 수신 시 칩을 다시 지급하지 않는다.
  */
 public record HandResult(long handNumber, String type, int totalPot, List<Entry> entries, List<Pot> pots) {
     public record Entry(int id, String nickname, int category, int award, int refund,

@@ -22,6 +22,7 @@ import javax.swing.UIManager;
 /** 서버 접속과 프로토콜 해석. 담당: 송준석 */
 public final class ClientMain implements GameView.Actions {
     private final GameView view = new GameView(this);
+    private JFrame frame;
     private volatile Socket socket;
     private volatile PrintWriter out;
     private volatile int session = 0;
@@ -45,12 +46,16 @@ public final class ClientMain implements GameView.Actions {
     }
 
     private void showWindow() {
-        JFrame frame = new JFrame("텍사스 홀덤 - 5주차");
+        frame = new JFrame("텍사스 홀덤");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         // 작은 화면에서도 아래쪽 행동 버튼에 접근할 수 있게 스크롤을 허용한다.
-        frame.setContentPane(new JScrollPane(view));
+        JScrollPane scroll = new JScrollPane(view);
+        scroll.setBorder(null);
+        frame.setContentPane(scroll);
         frame.pack();
-        frame.setMinimumSize(new Dimension(900, 650));
+        frame.setMinimumSize(new Dimension(740, 530));
+        java.awt.Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        frame.setSize(Math.min(frame.getWidth(), screen.width), Math.min(frame.getHeight(), screen.height));
         frame.setLocationByPlatform(true);
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
@@ -94,7 +99,7 @@ public final class ClientMain implements GameView.Actions {
                     try { handle(message); }
                     catch (IllegalArgumentException | IndexOutOfBoundsException e) {
                         disconnect();
-                        view.showError("서버 메시지 형식이 다릅니다. 5주차 서버와 클라이언트를 함께 사용하세요.");
+                        view.showError("서버 메시지 형식이 다릅니다. 서버와 클라이언트의 버전을 확인해 주세요.");
                     }
                 });
             }
@@ -107,6 +112,7 @@ public final class ClientMain implements GameView.Actions {
                 socket = null;
                 state = null;
                 view.setDisconnected(message);
+                if (frame != null) { frame.setTitle("텍사스 홀덤"); }
                 view.appendChat("[알림] " + message);
             });
         }
@@ -130,7 +136,12 @@ public final class ClientMain implements GameView.Actions {
             }
             case "/NOTICE" -> view.appendChat("[알림] " + value);
             case "/ERROR" -> view.showError(value);
-            case "/STATE" -> { state = GameState.parse(line); view.setTable(state); }
+            case "/STATE" -> {
+                state = GameState.parse(line);
+                view.setTable(state);
+                // 여러 창을 띄워도 작업 표시줄에서 내 닉네임을 구분할 수 있다.
+                if (frame != null) { frame.setTitle("텍사스 홀덤 · " + view.myNickname()); }
+            }
             case "/RESULT" -> view.setResult(HandResult.parse(line));
             case "/HAND" -> {
                 List<Card> hand = new ArrayList<>();
@@ -190,5 +201,6 @@ public final class ClientMain implements GameView.Actions {
             try { previous.close(); } catch (IOException ignored) { }
         }
         view.setDisconnected("접속이 종료되었습니다.");
+        if (frame != null) { frame.setTitle("텍사스 홀덤"); }
     }
 }

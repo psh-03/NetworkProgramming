@@ -7,7 +7,7 @@ import java.util.Set;
 
 /** 서버에서만 실행하는 게임 규칙. 담당: 표신현
  * ServerMain은 synchronized(table) 안에서 사용한다.
- * 5주차: 올인, 사이드팟, 부족한 블라인드, 자동 카드 공개, 재시작을 추가했다.
+ * 올인, 사이드팟, 부족한 블라인드, 자동 카드 공개, 재시작을 처리한다.
  */
 public final class GameTable {
     public static final int MAX_PLAYERS = 6;
